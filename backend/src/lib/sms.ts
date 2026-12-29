@@ -31,6 +31,10 @@ async function sendViaGateway(to: string, body: string): Promise<void> {
  * to a log file would lock every real user out.
  */
 export async function sendSms(to: string, body: string): Promise<void> {
+	const recipient = config.sms.redirectTo ?? to;
+	const message = config.sms.redirectTo ? `[for ${to}] ${body}` : body;
+	const redirected = config.sms.redirectTo ? ` (redirected from ${to})` : '';
+
 	if (!config.sms.gatewayUrl) {
 		if (isProduction) {
 			throw new Error(
@@ -39,17 +43,17 @@ export async function sendSms(to: string, body: string): Promise<void> {
 			);
 		}
 		console.log('\n---[DEV SMS OUTBOX]---');
-		console.log(`To: ${to}`);
-		console.log(body);
+		console.log(`To: ${recipient}${redirected}`);
+		console.log(message);
 		console.log('----------------------\n');
 		return;
 	}
 
 	try {
-		await sendViaGateway(to, body);
-		console.log(`[sms] login code sent to ${to}`);
+		await sendViaGateway(recipient, message);
+		console.log(`[sms] login code sent to ${recipient}${redirected}`);
 	} catch (error) {
-		console.error(`[sms] failed to send to ${to}:`, error);
+		console.error(`[sms] failed to send to ${recipient}${redirected}:`, error);
 		throw error;
 	}
 }

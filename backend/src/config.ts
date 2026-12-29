@@ -15,6 +15,28 @@ if (isProduction && phoneMockRequested) {
 }
 
 /**
+ * Optional test override: when set, every outbound SMS (including OTPs) is
+ * delivered to this E.164 number instead of the intended recipient. The body
+ * is prefixed with the original recipient so the owner can tell codes apart.
+ */
+function resolveSmsRedirectTo(): string | null {
+	const raw = process.env.SMS_REDIRECT_TO?.trim();
+	if (!raw) return null;
+	const digits = raw.replace(/[^0-9]/g, '');
+	if (!/^[1-9][0-9]{7,14}$/.test(digits)) {
+		throw new Error('SMS_REDIRECT_TO must be an E.164 phone number, e.g. +256707972132.');
+	}
+	return `+${digits}`;
+}
+
+const smsRedirectTo = resolveSmsRedirectTo();
+if (smsRedirectTo) {
+	console.warn(
+		`[config] WARNING: SMS_REDIRECT_TO is set — all outbound SMS will be redirected to ${smsRedirectTo}.`
+	);
+}
+
+/**
  * Resolves the JWT signing secret. In production an unset or publicly-known
  * secret lets anyone forge an admin token, so we refuse to boot instead of
  * starting up in a silently-compromised state. In development we fall back to
@@ -140,6 +162,7 @@ export const config = {
 		 */
 		gatewayUrl: process.env.SMS_GATEWAY_URL ?? '',
 		apiKey: process.env.SMS_API_KEY ?? '',
-		sender: process.env.SMS_SENDER_ID ?? 'SipiRider'
+		sender: process.env.SMS_SENDER_ID ?? 'SipiRider',
+		redirectTo: smsRedirectTo
 	}
 };
