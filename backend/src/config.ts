@@ -7,6 +7,13 @@ const EXAMPLE_JWT_SECRET = 'change-this-to-a-random-secret';
 
 export const isProduction = process.env.NODE_ENV === 'production';
 
+const phoneMockRequested = process.env.PHONE_MOCK === 'true';
+if (isProduction && phoneMockRequested) {
+	console.warn(
+		'[config] WARNING: PHONE_MOCK is ignored in production — configure an SMS gateway and operator verification instead.'
+	);
+}
+
 /**
  * Resolves the JWT signing secret. In production an unset or publicly-known
  * secret lets anyone forge an admin token, so we refuse to boot instead of
@@ -101,7 +108,7 @@ export const config = {
 		initiatorPassword: process.env.DARAJA_INITIATOR_PASSWORD ?? '',
 		publicCert: process.env.DARAJA_PUBLIC_CERT ?? ''
 	},
-	phoneMock: process.env.PHONE_MOCK === 'true',
+	phoneMock: !isProduction && phoneMockRequested,
 	otp: {
 		/** Lifetime of a login code, in minutes. Short by design. */
 		ttlMin: Number(process.env.OTP_TTL_MIN ?? 5),

@@ -18,12 +18,14 @@
 		zoom = 12,
 		markers = [] as MapMarker[],
 		path = null as LatLng[] | null,
+		onPick = null,
 		class: className = 'h-full w-full'
 	} = $props<{
 		center?: LatLng;
 		zoom?: number;
 		markers?: MapMarker[];
 		path?: LatLng[] | null;
+		onPick?: ((lat: number, lng: number) => void) | null;
 		class?: string;
 	}>();
 
@@ -45,6 +47,9 @@
 			}).addTo(map);
 
 			markerLayer = L.layerGroup().addTo(map);
+			if (onPick) {
+				map.on('click', (event) => onPick?.(event.latlng.lat, event.latlng.lng));
+			}
 			renderMarkers();
 			renderPath();
 			requestAnimationFrame(() => map?.invalidateSize());
@@ -115,7 +120,7 @@
 	});
 </script>
 
-<div class={className}>
+<div class={className} class:pickable={!!onPick}>
 	{#if loadError}
 		<div
 			class="flex h-full w-full items-center justify-center rounded-2xl bg-[#EAF3F3] bg-[radial-gradient(circle_at_1px_1px,#D5E6E7_1px,transparent_0)] bg-[length:18px_18px] text-center"
@@ -128,3 +133,9 @@
 		<div bind:this={mapEl} class="h-full w-full rounded-2xl"></div>
 	{/if}
 </div>
+
+<style>
+	.pickable :global(.leaflet-container) {
+		cursor: crosshair;
+	}
+</style>

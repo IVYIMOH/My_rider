@@ -42,6 +42,12 @@
 			<Icon name="arrow-right" size={23} />
 		</a>
 
+		<a href="/guides" class="guide-action">
+			<span class="guide-action-icon" aria-hidden="true"><Icon name="compass" size={23} /></span>
+			<span class="guide-action-copy"><strong>Request a guide</strong><span>Explore with a verified local guide</span></span>
+			<Icon name="arrow-right" size={21} />
+		</a>
+
 		<section class="shortcuts-section" aria-labelledby="shortcuts-title">
 			<div class="section-heading">
 				<h2 id="shortcuts-title">Let's get moving</h2>
@@ -232,6 +238,47 @@
 		font-size: 11px;
 	}
 
+	.guide-action {
+		display: flex;
+		align-items: center;
+		gap: 13px;
+		min-height: 64px;
+		margin-top: 10px;
+		padding: 12px 17px;
+		border: 1px solid color-mix(in srgb, var(--color-primary-teal) 24%, white);
+		border-radius: 17px;
+		background: var(--color-light-teal);
+		color: var(--color-deep-teal);
+	}
+
+	.guide-action-icon {
+		display: grid;
+		place-items: center;
+		width: 36px;
+		height: 36px;
+		border-radius: 12px;
+		background: white;
+		color: var(--color-deep-teal);
+	}
+
+	.guide-action-copy {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.guide-action-copy strong {
+		font-size: 15px;
+		font-weight: 650;
+		letter-spacing: -0.3px;
+	}
+
+	.guide-action-copy > span {
+		color: color-mix(in srgb, var(--color-deep-teal) 72%, white);
+		font-size: 11px;
+	}
+
 	.shortcuts-section {
 		margin-top: 25px;
 	}
@@ -382,6 +429,10 @@
 		.ride-action:hover {
 			background: color-mix(in srgb, var(--color-deep-teal) 90%, var(--color-text-primary));
 		}
+		.guide-action:hover {
+			border-color: var(--color-primary-teal);
+			background: color-mix(in srgb, var(--color-light-teal) 70%, white);
+		}
 		.shortcut:hover, .account-link:hover {
 			border-color: var(--color-primary-teal);
 			background: var(--color-light-teal);
@@ -392,10 +443,10 @@
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
-		.ride-action, .shortcut, .driver-card, .account-link {
+		.ride-action, .guide-action, .shortcut, .driver-card, .account-link {
 			transition: background 160ms, border-color 160ms, transform 160ms;
 		}
-		.ride-action:active, .shortcut:active, .driver-card:active {
+		.ride-action:active, .guide-action:active, .shortcut:active, .driver-card:active {
 			transform: scale(0.98);
 		}
 	}
@@ -414,6 +465,10 @@
 			display: none;
 		}
 		.ride-action {
+			gap: 10px;
+			padding-inline: 13px;
+		}
+		.guide-action {
 			gap: 10px;
 			padding-inline: 13px;
 		}

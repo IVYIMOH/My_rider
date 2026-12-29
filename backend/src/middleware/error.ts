@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
+import multer from 'multer';
 import { ApiError } from '../errors';
 
 export function notFoundHandler(_req: Request, res: Response): void {
@@ -14,6 +15,18 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
 	if (err instanceof ZodError) {
 		res.status(400).json({
 			error: { code: 'VALIDATION_ERROR', message: 'Invalid request.', issues: err.issues }
+		});
+		return;
+	}
+	if (err instanceof multer.MulterError) {
+		const tooLarge = err.code === 'LIMIT_FILE_SIZE';
+		res.status(400).json({
+			error: {
+				code: tooLarge ? 'FILE_TOO_LARGE' : 'UPLOAD_ERROR',
+				message: tooLarge
+					? 'The uploaded file is too large.'
+					: 'The upload could not be processed.'
+			}
 		});
 		return;
 	}

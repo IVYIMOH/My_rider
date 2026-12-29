@@ -1,7 +1,7 @@
 import { get } from 'svelte/store';
 import { http, API_BASE } from './http';
 import { session } from './auth';
-import type { Driver, PricingConfig, User, VehicleClass } from './types';
+import type { AdminGuide, AdminGuideRequest, Driver, GuideStatus, PricingConfig, User, VehicleClass } from './types';
 
 export { API_BASE };
 
@@ -58,4 +58,29 @@ export async function createUser(input: {
 		token: get(session)?.token,
 		body: input
 	}).then((r) => r.user);
+}
+
+export async function getAdminGuides(status?: GuideStatus): Promise<AdminGuide[]> {
+	return http<{ guides: AdminGuide[] }>(
+		`/api/admin/guides${status ? `?status=${status}` : ''}`,
+		{ token: get(session)?.token }
+	).then((r) => r.guides);
+}
+
+export async function moderateGuide(
+	id: number,
+	action: 'approve' | 'reject' | 'suspend',
+	reason?: string
+): Promise<void> {
+	await http(`/api/admin/guides/${id}`, {
+		method: 'PATCH',
+		token: get(session)?.token,
+		body: { action, reason }
+	});
+}
+
+export async function getAdminGuideRequests(): Promise<AdminGuideRequest[]> {
+	return http<{ requests: AdminGuideRequest[] }>('/api/admin/guide-requests', {
+		token: get(session)?.token
+	}).then((r) => r.requests);
 }

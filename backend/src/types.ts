@@ -1,6 +1,12 @@
-export type Role = 'tourist' | 'driver' | 'admin';
+export type Role = 'tourist' | 'driver' | 'guide' | 'admin';
 export type UserStatus = 'active' | 'pending' | 'suspended';
 export type RideStatus = 'searching' | 'active' | 'completed' | 'cancelled';
+
+export type GuideStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+export type GuideRequestStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'completed';
+export type SocialPlatform = 'instagram' | 'facebook' | 'tiktok' | 'x' | 'youtube';
+export type GuideCountry = 'UG' | 'KE';
+export type GuideCurrency = 'UGX' | 'KES';
 
 export interface PublicUser {
 	id: number;

@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS users (
 	email TEXT UNIQUE,
 	phone TEXT UNIQUE,
 	password_hash TEXT NOT NULL,
-	role TEXT NOT NULL CHECK (role IN ('tourist','driver','admin')),
+	role TEXT NOT NULL CHECK (role IN ('tourist','driver','guide','admin')),
 	status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','pending','suspended')),
 	email_verified INTEGER NOT NULL DEFAULT 0,
 	phone_verified INTEGER NOT NULL DEFAULT 0,
@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS phone_otps (
 	id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
 	phone TEXT NOT NULL,
 	code_hash TEXT NOT NULL,
-	role TEXT NOT NULL CHECK (role IN ('tourist','driver')),
+	role TEXT NOT NULL CHECK (role IN ('tourist','driver','guide')),
 	user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
 	attempts INTEGER NOT NULL DEFAULT 0,
 	expires_at TIMESTAMPTZ NOT NULL,
@@ -171,12 +171,109 @@ CREATE TABLE IF NOT EXISTS messages (
 	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS guide_profiles (
+	id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+	phone TEXT,
+	phone_verified INTEGER NOT NULL DEFAULT 0,
+	approved_phone TEXT,
+	bio TEXT NOT NULL,
+	country TEXT NOT NULL CHECK (country IN ('UG','KE')),
+	region TEXT NOT NULL,
+	languages TEXT[] NOT NULL DEFAULT '{}',
+	specialties TEXT[] NOT NULL DEFAULT '{}',
+	day_rate_amount INTEGER NOT NULL CHECK (day_rate_amount > 0),
+	day_rate_currency TEXT NOT NULL CHECK (day_rate_currency IN ('UGX','KES')),
+	license_number TEXT NOT NULL,
+	approved_license_number TEXT,
+	license_mime TEXT,
+	license_size INTEGER,
+	license_doc BYTEA,
+	pending_license_mime TEXT,
+	pending_license_size INTEGER,
+	pending_license_doc BYTEA,
+	consent_publish INTEGER NOT NULL DEFAULT 0,
+	consent_at TIMESTAMPTZ,
+	status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','suspended')),
+	rejection_reason TEXT,
+	pending_review INTEGER NOT NULL DEFAULT 0,
+	change_rejection_reason TEXT,
+	available INTEGER NOT NULL DEFAULT 1,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS guide_photos (
+	id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	guide_id INTEGER NOT NULL REFERENCES guide_profiles(id) ON DELETE CASCADE,
+	mime TEXT NOT NULL,
+	size_bytes INTEGER NOT NULL,
+	data BYTEA NOT NULL,
+	position INTEGER NOT NULL DEFAULT 0,
+	status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','pending_delete')),
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS guide_social_links (
+	id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	guide_id INTEGER NOT NULL REFERENCES guide_profiles(id) ON DELETE CASCADE,
+	platform TEXT NOT NULL CHECK (platform IN ('instagram','facebook','tiktok','x','youtube')),
+	url TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','pending_delete'))
+);
+
+CREATE TABLE IF NOT EXISTS guide_requests (
+	id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	guide_id INTEGER NOT NULL REFERENCES guide_profiles(id) ON DELETE CASCADE,
+	tourist_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	start_date DATE NOT NULL,
+	end_date DATE NOT NULL,
+	group_size INTEGER NOT NULL CHECK (group_size BETWEEN 1 AND 20),
+	meeting_point TEXT NOT NULL,
+	meeting_lat DOUBLE PRECISION,
+	meeting_lng DOUBLE PRECISION,
+	preferred_language TEXT NOT NULL,
+	notes TEXT,
+	status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined','cancelled','completed')),
+	decline_reason TEXT,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+	CHECK (end_date >= start_date)
+);
+
+CREATE TABLE IF NOT EXISTS guide_request_events (
+	id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+	request_id INTEGER NOT NULL REFERENCES guide_requests(id) ON DELETE CASCADE,
+	from_status TEXT,
+	to_status TEXT NOT NULL CHECK (to_status IN ('pending','accepted','declined','cancelled','completed')),
+	actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+	actor_role TEXT NOT NULL CHECK (actor_role IN ('tourist','guide','admin','system')),
+	note TEXT,
+	created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE INDEX IF NOT EXISTS idx_verification_tokens_hash ON verification_tokens(token_hash);
 CREATE INDEX IF NOT EXISTS idx_phone_otps_phone ON phone_otps(phone);
 CREATE INDEX IF NOT EXISTS idx_rides_user ON rides(user_id);
 CREATE INDEX IF NOT EXISTS idx_rides_driver ON rides(driver_id);
 CREATE INDEX IF NOT EXISTS idx_messages_conversation ON messages(conversation_id);
+CREATE INDEX IF NOT EXISTS idx_guide_profiles_status ON guide_profiles(status);
+CREATE INDEX IF NOT EXISTS idx_guide_photos_guide ON guide_photos(guide_id);
+CREATE INDEX IF NOT EXISTS idx_guide_social_links_guide ON guide_social_links(guide_id);
+CREATE INDEX IF NOT EXISTS idx_guide_requests_guide ON guide_requests(guide_id);
+CREATE INDEX IF NOT EXISTS idx_guide_requests_tourist ON guide_requests(tourist_id);
+CREATE INDEX IF NOT EXISTS idx_guide_request_events_request ON guide_request_events(request_id);
+CREATE INDEX IF NOT EXISTS idx_guide_requests_accepted_dates
+	ON guide_requests(guide_id, start_date, end_date) WHERE status = 'accepted';
 `;
+
+async function columnExists(table: string, column: string): Promise<boolean> {
+	const result = await pool.query(
+		'SELECT 1 FROM information_schema.columns WHERE table_name = $1 AND column_name = $2',
+		[table, column]
+	);
+	return (result.rowCount ?? 0) > 0;
+}
 
 async function migrate() {
 	// Additive changes kept for databases created by earlier builds.
@@ -189,6 +286,144 @@ async function migrate() {
 	await pool.query('ALTER TABLE rides ADD COLUMN IF NOT EXISTS pickup_lng DOUBLE PRECISION');
 	await pool.query('ALTER TABLE rides ADD COLUMN IF NOT EXISTS dest_lat DOUBLE PRECISION');
 	await pool.query('ALTER TABLE rides ADD COLUMN IF NOT EXISTS dest_lng DOUBLE PRECISION');
+
+	// Guide contact and change-review versioning. The `had*` checks let us
+	// backfill existing rows exactly once, without overwriting later pending edits.
+	const hadGuidePhone = await columnExists('guide_profiles', 'phone');
+	const hadApprovedLicense = await columnExists('guide_profiles', 'approved_license_number');
+	const hadPhotoStatus = await columnExists('guide_photos', 'status');
+	const hadSocialStatus = await columnExists('guide_social_links', 'status');
+
+	await pool.query('ALTER TABLE guide_profiles ADD COLUMN IF NOT EXISTS phone TEXT');
+	await pool.query(
+		'ALTER TABLE guide_profiles ADD COLUMN IF NOT EXISTS phone_verified INTEGER NOT NULL DEFAULT 0'
+	);
+	await pool.query('ALTER TABLE guide_profiles ADD COLUMN IF NOT EXISTS approved_phone TEXT');
+	await pool.query('ALTER TABLE guide_profiles ADD COLUMN IF NOT EXISTS approved_license_number TEXT');
+	await pool.query('ALTER TABLE guide_profiles ADD COLUMN IF NOT EXISTS pending_license_mime TEXT');
+	await pool.query('ALTER TABLE guide_profiles ADD COLUMN IF NOT EXISTS pending_license_size INTEGER');
+	await pool.query('ALTER TABLE guide_profiles ADD COLUMN IF NOT EXISTS pending_license_doc BYTEA');
+	await pool.query(
+		'ALTER TABLE guide_profiles ADD COLUMN IF NOT EXISTS pending_review INTEGER NOT NULL DEFAULT 0'
+	);
+	await pool.query('ALTER TABLE guide_profiles ADD COLUMN IF NOT EXISTS change_rejection_reason TEXT');
+	await pool.query(
+		"ALTER TABLE guide_photos ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending'"
+	);
+	await pool.query(
+		"ALTER TABLE guide_social_links ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending'"
+	);
+
+	if (!hadGuidePhone) {
+		await pool.query(
+			`UPDATE guide_profiles gp
+			 SET phone = u.phone,
+			     phone_verified = u.phone_verified,
+			     approved_phone = CASE WHEN gp.status = 'approved' THEN u.phone ELSE NULL END
+			 FROM users u
+			 WHERE u.id = gp.user_id`
+		);
+	}
+	if (!hadApprovedLicense) {
+		await pool.query(
+			"UPDATE guide_profiles SET approved_license_number = license_number WHERE status = 'approved'"
+		);
+	}
+	if (!hadPhotoStatus) {
+		await pool.query(
+			`UPDATE guide_photos p
+			 SET status = CASE WHEN gp.status = 'approved' THEN 'approved' ELSE 'pending' END
+			 FROM guide_profiles gp
+			 WHERE gp.id = p.guide_id`
+		);
+	}
+	if (!hadSocialStatus) {
+		await pool.query(
+			`UPDATE guide_social_links s
+			 SET status = CASE WHEN gp.status = 'approved' THEN 'approved' ELSE 'pending' END
+			 FROM guide_profiles gp
+			 WHERE gp.id = s.guide_id`
+		);
+	}
+
+	// Older builds enforced one row per platform regardless of review state.
+	// Approved and pending versions must be able to coexist while a change is
+	// under review, so replace the table-level unique constraint with partial
+	// unique indexes.
+	await pool.query(
+		'ALTER TABLE guide_social_links DROP CONSTRAINT IF EXISTS guide_social_links_guide_id_platform_key'
+	);
+	await pool.query(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_guide_social_links_approved_unique
+		 ON guide_social_links(guide_id, platform) WHERE status = 'approved'`
+	);
+	await pool.query(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_guide_social_links_pending_unique
+		 ON guide_social_links(guide_id, platform) WHERE status = 'pending'`
+	);
+	await pool.query(
+		'CREATE INDEX IF NOT EXISTS idx_guide_profiles_pending_review ON guide_profiles(pending_review)'
+	);
+	await pool.query(
+		'CREATE INDEX IF NOT EXISTS idx_guide_photos_status ON guide_photos(guide_id, status)'
+	);
+	await pool.query(
+		'CREATE INDEX IF NOT EXISTS idx_guide_social_links_status ON guide_social_links(guide_id, status)'
+	);
+
+	// Give pre-existing guide requests a minimal history trail.
+	await pool.query(
+		`INSERT INTO guide_request_events (request_id, from_status, to_status, actor_id, actor_role, created_at)
+		 SELECT r.id, NULL, 'pending', r.tourist_id, 'tourist', r.created_at
+		 FROM guide_requests r
+		 WHERE NOT EXISTS (SELECT 1 FROM guide_request_events e WHERE e.request_id = r.id)`
+	);
+	await pool.query(
+		`INSERT INTO guide_request_events (request_id, from_status, to_status, actor_id, actor_role, note, created_at)
+		 SELECT r.id, 'pending', r.status,
+		        CASE WHEN r.status IN ('accepted','declined','completed') THEN gp.user_id ELSE r.tourist_id END,
+		        CASE WHEN r.status IN ('accepted','declined','completed') THEN 'guide'
+		             WHEN r.status = 'cancelled' THEN 'tourist'
+		             ELSE 'system' END,
+		        r.decline_reason, r.updated_at
+		 FROM guide_requests r
+		 JOIN guide_profiles gp ON gp.id = r.guide_id
+		 WHERE r.status <> 'pending'
+		   AND NOT EXISTS (
+		     SELECT 1 FROM guide_request_events e
+		     WHERE e.request_id = r.id AND e.to_status = r.status
+		   )`
+	);
+
+	// Existing databases were created with role IN ('tourist','driver','admin').
+	// Guides are a first-class role so requireRole('guide') can gate their routes.
+	const roleConstraint = await pool.query<{ def: string }>(
+		`SELECT pg_get_constraintdef(c.oid) AS def
+		 FROM pg_constraint c
+		 JOIN pg_class t ON t.oid = c.conrelid
+		 WHERE t.relname = 'users' AND c.conname = 'users_role_check'`
+	);
+	if (roleConstraint.rows[0]?.def && !roleConstraint.rows[0].def.includes("'guide'")) {
+		await pool.query('ALTER TABLE users DROP CONSTRAINT users_role_check');
+		await pool.query(
+			"ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('tourist','driver','guide','admin'))"
+		);
+	}
+
+	// Guide phone verification reuses the phone_otps table, which previously
+	// only allowed login/profile roles. Widen the check without touching data.
+	const otpRoleConstraint = await pool.query<{ def: string }>(
+		`SELECT pg_get_constraintdef(c.oid) AS def
+		 FROM pg_constraint c
+		 JOIN pg_class t ON t.oid = c.conrelid
+		 WHERE t.relname = 'phone_otps' AND c.conname = 'phone_otps_role_check'`
+	);
+	if (otpRoleConstraint.rows[0]?.def && !otpRoleConstraint.rows[0].def.includes("'guide'")) {
+		await pool.query('ALTER TABLE phone_otps DROP CONSTRAINT phone_otps_role_check');
+		await pool.query(
+			"ALTER TABLE phone_otps ADD CONSTRAINT phone_otps_role_check CHECK (role IN ('tourist','driver','guide'))"
+		);
+	}
 }
 
 async function seed() {

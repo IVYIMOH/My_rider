@@ -16,6 +16,8 @@
 		{ href: '/overview', label: 'Overview', icon: 'dashboard' },
 		{ href: '/pricing', label: 'Pricing', icon: 'wallet' },
 		{ href: '/drivers', label: 'Drivers', icon: 'car' },
+		{ href: '/guides', label: 'Guides', icon: 'compass' },
+		{ href: '/guide-requests', label: 'Guide requests', icon: 'bookings' },
 		{ href: '/users', label: 'Users', icon: 'users' }
 	];
 

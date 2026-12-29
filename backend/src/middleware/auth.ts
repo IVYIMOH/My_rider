@@ -35,6 +35,33 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
 	next();
 }
 
+/**
+ * Populates req.user when a valid bearer token is present, otherwise leaves the
+ * request anonymous. Used by public guide browsing so the API can include
+ * contact details only for signed-in users without blocking anonymous visitors.
+ */
+export async function optionalAuth(req: Request, _res: Response, next: NextFunction): Promise<void> {
+	const header = req.headers.authorization;
+	const token = header?.startsWith('Bearer ') ? header.slice(7) : null;
+	if (!token) {
+		next();
+		return;
+	}
+
+	try {
+		const payload = verifyToken(token);
+		const row = (await db
+			.prepare('SELECT id, role, status, email_verified FROM users WHERE id = ?')
+			.get(payload.sub)) as { id: number; role: Role; status: string; email_verified: number } | undefined;
+		if (row && row.status !== 'suspended') {
+			req.user = { id: row.id, role: row.role, status: row.status, emailVerified: row.email_verified };
+		}
+	} catch {
+		// A stale token should not break public browsing; treat it as anonymous.
+	}
+	next();
+}
+
 export function requireRole(...roles: Role[]) {
 	return (req: Request, _res: Response, next: NextFunction): void => {
 		if (!req.user) throw err.unauthorized();

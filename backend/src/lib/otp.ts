@@ -5,7 +5,7 @@ import { config } from '../config';
 import { err } from '../errors';
 import { rateLimit } from './rateLimit';
 
-export type OtpRole = 'tourist' | 'driver';
+export type OtpRole = 'tourist' | 'driver' | 'guide';
 
 export interface OtpChallenge {
 	code: string;

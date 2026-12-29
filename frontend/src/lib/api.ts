@@ -1,5 +1,6 @@
-import { http } from './http';
-import { requireToken } from './auth';
+import { http, httpForm } from './http';
+import { get } from 'svelte/store';
+import { requireToken, session } from './auth';
 
 export interface PricingConfig {
 	currency: string;
@@ -237,4 +238,319 @@ export async function confirmPhoneChange(phone: string, code: string): Promise<v
 		token: requireToken(),
 		body: { phone, code }
 	});
+}
+
+// ---------------------------------------------------------------------------
+// Guides
+// ---------------------------------------------------------------------------
+
+export type SocialPlatform = 'instagram' | 'facebook' | 'tiktok' | 'x' | 'youtube';
+export type GuideStatus = 'pending' | 'approved' | 'rejected' | 'suspended';
+export type GuideRequestStatus = 'pending' | 'accepted' | 'declined' | 'cancelled' | 'completed';
+export type GuidePhotoStatus = 'pending' | 'approved' | 'pending_delete';
+export type GuideRequestActorRole = 'tourist' | 'guide' | 'admin' | 'system';
+
+export interface GuideSocial {
+	platform: SocialPlatform;
+	url: string;
+}
+
+export interface GuideSummary {
+	id: number;
+	name: string;
+	country: 'UG' | 'KE';
+	region: string;
+	languages: string[];
+	specialties: string[];
+	dayRate: { amount: number; currency: 'UGX' | 'KES' };
+	available: boolean;
+	photoUrl: string | null;
+	socials: GuideSocial[];
+	phone?: string | null;
+}
+
+export interface GuideDetail extends Omit<GuideSummary, 'photoUrl'> {
+	bio: string;
+	licenseVerified: boolean;
+	photos: Array<{ id: number; url: string }>;
+}
+
+export interface GuideFilters {
+	countries: Array<{ code: 'UG' | 'KE'; name: string }>;
+	regions: string[];
+	languages: string[];
+}
+
+export interface GuideRequestEvent {
+	id: number;
+	fromStatus: GuideRequestStatus | null;
+	toStatus: GuideRequestStatus;
+	actorId: number | null;
+	actorName: string | null;
+	actorRole: GuideRequestActorRole;
+	note: string | null;
+	createdAt: string;
+}
+
+export interface GuideRequest {
+	id: number;
+	guide: {
+		id: number;
+		name: string;
+		country: 'UG' | 'KE';
+		region: string;
+		photoUrl: string | null;
+	};
+	guidePhone: string | null;
+	startDate: string;
+	endDate: string;
+	groupSize: number;
+	meetingPoint: string;
+	meetingLat: number | null;
+	meetingLng: number | null;
+	preferredLanguage: string;
+	notes: string | null;
+	status: GuideRequestStatus;
+	declineReason: string | null;
+	events: GuideRequestEvent[];
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface GuideMeRequest {
+	id: number;
+	touristId: number;
+	touristName: string;
+	touristPhone: string | null;
+	startDate: string;
+	endDate: string;
+	groupSize: number;
+	meetingPoint: string;
+	meetingLat: number | null;
+	meetingLng: number | null;
+	preferredLanguage: string;
+	notes: string | null;
+	status: GuideRequestStatus;
+	declineReason: string | null;
+	events: GuideRequestEvent[];
+	createdAt: string;
+	updatedAt: string;
+}
+
+export interface GuideMe {
+	id: number;
+	name: string;
+	phone: string | null;
+	approvedPhone: string | null;
+	phoneVerified: boolean;
+	bio: string;
+	country: 'UG' | 'KE';
+	region: string;
+	languages: string[];
+	specialties: string[];
+	dayRate: { amount: number; currency: 'UGX' | 'KES' };
+	licenseNumber: string;
+	approvedLicenseNumber: string | null;
+	license: { mime: string | null; sizeBytes: number | null; url: string; pending: boolean } | null;
+	consentPublish: boolean;
+	status: GuideStatus;
+	rejectionReason: string | null;
+	pendingReview: boolean;
+	changeRejectionReason: string | null;
+	available: boolean;
+	photos: Array<{
+		id: number;
+		url: string;
+		mime: string;
+		sizeBytes: number;
+		position: number;
+		status: GuidePhotoStatus;
+	}>;
+	socials: GuideSocial[];
+	approvedSocials: GuideSocial[];
+	createdAt: string;
+	updatedAt: string;
+}
+
+export async function getGuides(filters: {
+	country?: string;
+	region?: string;
+	language?: string;
+} = {}): Promise<{ guides: GuideSummary[]; filters: GuideFilters }> {
+	const params = new URLSearchParams();
+	if (filters.country) params.set('country', filters.country);
+	if (filters.region) params.set('region', filters.region);
+	if (filters.language) params.set('language', filters.language);
+	const query = params.toString();
+	return http(`/api/guides${query ? `?${query}` : ''}`, { token: get(session)?.token });
+}
+
+export async function getGuide(id: number): Promise<GuideDetail> {
+	return http<{ guide: GuideDetail }>(`/api/guides/${id}`, { token: get(session)?.token }).then((r) => r.guide);
+}
+
+export async function sendGuidePhoneCode(phone: string): Promise<{
+	message: string;
+	phone: string;
+	expiresAt: string;
+	expiresInSeconds: number;
+	devCode?: string;
+}> {
+	return http('/api/guides/phone-code', {
+		method: 'POST',
+		token: requireToken(),
+		body: { phone }
+	});
+}
+
+export async function createGuideRequest(
+	guideId: number,
+	input: {
+		startDate: string;
+		endDate: string;
+		groupSize: number;
+		meetingPoint: string;
+		meetingLat?: number;
+		meetingLng?: number;
+		preferredLanguage: string;
+		notes?: string;
+	}
+): Promise<{ id: number; status: GuideRequestStatus }> {
+	return http<{ request: { id: number; status: GuideRequestStatus } }>(`/api/guides/${guideId}/requests`, {
+		method: 'POST',
+		token: requireToken(),
+		body: input
+	}).then((r) => r.request);
+}
+
+export async function getMyGuideRequests(): Promise<GuideRequest[]> {
+	return http<{ requests: GuideRequest[] }>('/api/guides/requests', { token: requireToken() }).then(
+		(r) => r.requests
+	);
+}
+
+export async function cancelGuideRequest(id: number): Promise<void> {
+	await http(`/api/guides/requests/${id}/cancel`, { method: 'POST', token: requireToken() });
+}
+
+export async function getGuideMe(): Promise<GuideMe> {
+	return http<{ guide: GuideMe }>('/api/guides/me', { token: requireToken() }).then((r) => r.guide);
+}
+
+export async function applyAsGuide(
+	input: {
+		name: string;
+		phone: string;
+		phoneCode: string;
+		bio: string;
+		country: 'UG' | 'KE';
+		region: string;
+		languages: string[];
+		specialties: string[];
+		dayRateAmount: number;
+		dayRateCurrency: 'UGX' | 'KES';
+		licenseNumber: string;
+		socialLinks: GuideSocial[];
+		consentPublish: true;
+	},
+	photos: File[],
+	license: File
+): Promise<GuideMe> {
+	const form = new FormData();
+	form.append('payload', JSON.stringify(input));
+	for (const photo of photos) form.append('photos', photo, photo.name);
+	form.append('license', license, license.name);
+	return httpForm<{ guide: GuideMe }>('/api/guides/apply', form, {
+		method: 'POST',
+		token: requireToken()
+	}).then((r) => r.guide);
+}
+
+export async function updateGuideMe(input: {
+	name?: string;
+	phone?: string;
+	phoneCode?: string;
+	bio?: string;
+	country?: 'UG' | 'KE';
+	region?: string;
+	languages?: string[];
+	specialties?: string[];
+	dayRateAmount?: number;
+	dayRateCurrency?: 'UGX' | 'KES';
+	licenseNumber?: string;
+	available?: boolean;
+}): Promise<GuideMe> {
+	return http<{ guide: GuideMe }>('/api/guides/me', {
+		method: 'PATCH',
+		token: requireToken(),
+		body: input
+	}).then((r) => r.guide);
+}
+
+export async function updateGuideSocials(links: GuideSocial[]): Promise<GuideMe> {
+	return http<{ guide: GuideMe }>('/api/guides/me/social-links', {
+		method: 'PUT',
+		token: requireToken(),
+		body: { links }
+	}).then((r) => r.guide);
+}
+
+export async function uploadGuidePhoto(file: File): Promise<GuideMe> {
+	const form = new FormData();
+	form.append('photo', file, file.name);
+	return httpForm<{ guide: GuideMe }>('/api/guides/me/photos', form, {
+		method: 'POST',
+		token: requireToken()
+	}).then((r) => r.guide);
+}
+
+export async function deleteGuidePhoto(photoId: number): Promise<GuideMe> {
+	return http<{ guide: GuideMe }>(`/api/guides/me/photos/${photoId}`, {
+		method: 'DELETE',
+		token: requireToken()
+	}).then((r) => r.guide);
+}
+
+export async function uploadGuideLicense(file: File): Promise<GuideMe> {
+	const form = new FormData();
+	form.append('license', file, file.name);
+	return httpForm<{ guide: GuideMe }>('/api/guides/me/license', form, {
+		method: 'PUT',
+		token: requireToken()
+	}).then((r) => r.guide);
+}
+
+export async function resubmitGuide(): Promise<GuideMe> {
+	return http<{ guide: GuideMe }>('/api/guides/me/resubmit', {
+		method: 'POST',
+		token: requireToken()
+	}).then((r) => r.guide);
+}
+
+export async function getGuideMeRequests(): Promise<GuideMeRequest[]> {
+	return http<{ requests: GuideMeRequest[] }>('/api/guides/me/requests', {
+		token: requireToken()
+	}).then((r) => r.requests);
+}
+
+export async function acceptGuideRequest(id: number): Promise<GuideMeRequest> {
+	return http<{ request: GuideMeRequest }>(`/api/guides/me/requests/${id}/accept`, {
+		method: 'POST',
+		token: requireToken()
+	}).then((r) => r.request);
+}
+
+export async function declineGuideRequest(id: number, reason?: string): Promise<GuideMeRequest> {
+	return http<{ request: GuideMeRequest }>(`/api/guides/me/requests/${id}/decline`, {
+		method: 'POST',
+		token: requireToken(),
+		body: { reason }
+	}).then((r) => r.request);
+}
+
+export async function completeGuideRequest(id: number): Promise<GuideMeRequest> {
+	return http<{ request: GuideMeRequest }>(`/api/guides/me/requests/${id}/complete`, {
+		method: 'POST',
+		token: requireToken()
+	}).then((r) => r.request);
 }
